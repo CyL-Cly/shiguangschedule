@@ -31,6 +31,7 @@ data class GdouYangjiangUiState(
     val usernameEdited: Boolean = false,
     val password: String = "",
     val passwordSaved: Boolean = false,
+    val hasStoredPassword: Boolean = false,
     val autoSyncEnabled: Boolean = false,
     val tableId: String = "",
     val tableName: String = "",
@@ -56,6 +57,7 @@ data class GdouYangjiangUiState(
             usernameEdited == other.usernameEdited &&
             password == other.password &&
             passwordSaved == other.passwordSaved &&
+            hasStoredPassword == other.hasStoredPassword &&
             autoSyncEnabled == other.autoSyncEnabled &&
             tableId == other.tableId &&
             tableName == other.tableName &&
@@ -110,6 +112,7 @@ class GdouYangjiangViewModel(
         form.copy(
             username = username,
             passwordSaved = snapshot.hasPassword && username.trim() == snapshot.username,
+            hasStoredPassword = snapshot.hasPassword,
             autoSyncEnabled = snapshot.autoSyncEnabled,
             tableId = tableId,
             tableName = tableName,
@@ -124,7 +127,11 @@ class GdouYangjiangViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GdouYangjiangUiState())
 
-    fun onUsernameChange(value: String) = _form.update { it.copy(username = value, usernameEdited = true) }
+    fun onUsernameChange(value: String) = _form.update {
+        val previous = if (it.usernameEdited) it.username else uiState.value.username
+        val edited = it.copy(username = value, usernameEdited = true)
+        if (value.trim() != previous.trim()) edited.copy(password = "", captchaImage = null, captchaInput = "") else edited
+    }
     fun onPasswordChange(value: String) = _form.update { it.copy(password = value) }
     fun onCaptchaChange(value: String) = _form.update { it.copy(captchaInput = value) }
     fun onMfaCodeChange(value: String) = _form.update { it.copy(mfaCode = value) }
@@ -157,19 +164,26 @@ class GdouYangjiangViewModel(
                 ToastManager.show("请输入学号")
                 return@launch
             }
-            if (state.password.isNotBlank()) {
-                if (!useCase.saveCredentials(username, state.password)) {
-                    ToastManager.show("无法保存教务账号密码")
-                    return@launch
+            busy {
+                if (state.password.isNotBlank()) {
+                    if (!useCase.saveCredentials(username, state.password)) {
+                        ToastManager.show("无法保存教务账号密码")
+                        return@busy
+                    }
+                    // 验证码和后续重试直接使用已保存的密码，不在界面中保留明文。
+                    _form.update { it.copy(password = "") }
+                } else {
+                    val saved = repo.snapshot()
+                    if (!saved.hasPassword || saved.username != username) {
+                        ToastManager.show("请输入密码")
+                        return@busy
+                    }
                 }
-            } else if (!state.passwordSaved) {
-                ToastManager.show("请输入密码")
-                return@launch
+                repo.setTerm(GdouTerm(state.xnm, state.xqm))
+                repo.setTableId(state.tableId)
+                repo.setMfaChannel(state.mfaChannel)
+                runSync(state.tableId, state.captchaInput)
             }
-            repo.setTerm(GdouTerm(state.xnm, state.xqm))
-            repo.setTableId(state.tableId)
-            repo.setMfaChannel(state.mfaChannel)
-            runSync(state.captchaInput)
         }
     }
 
@@ -202,7 +216,7 @@ class GdouYangjiangViewModel(
                 when (val result = useCase.submitMfa(code)) {
                     GdouAuthResult.LoggedIn -> {
                         _form.update { it.copy(needsMfa = false, mfaCode = "", mfaHint = null) }
-                        runSync()
+                        runSync(uiState.value.tableId)
                     }
                     is GdouAuthResult.NeedMfa -> {
                         _form.update { it.copy(needsMfa = true, mfaHint = result.hint, mfaChannel = result.channel, mfaCode = "") }
@@ -217,49 +231,57 @@ class GdouYangjiangViewModel(
         }
     }
 
-    fun logout() {
+    fun logout() = endSession(forgetCredentials = false)
+
+    fun forgetPassword() = endSession(forgetCredentials = true)
+
+    private fun endSession(forgetCredentials: Boolean) {
         viewModelScope.launch {
-            useCase.logout()
-            GdouSyncScheduler.setEnabled(false)
-            _form.update {
-                it.copy(
-                    password = "",
-                    captchaImage = null,
-                    captchaInput = "",
-                    needsMfa = false,
-                    mfaCode = ""
-                )
+            if (_form.value.isBusy) return@launch
+            busy {
+                useCase.logout(forgetCredentials)
+                GdouSyncScheduler.setEnabled(false)
+                _form.update {
+                    it.copy(
+                        username = "",
+                        usernameEdited = false,
+                        password = "",
+                        captchaImage = null,
+                        captchaInput = "",
+                        needsMfa = false,
+                        mfaHint = null,
+                        mfaCode = ""
+                    )
+                }
+                ToastManager.show(if (forgetCredentials) "已退出并清除保存的密码" else "已退出登录")
             }
-            ToastManager.show("已退出登录")
         }
     }
 
-    private suspend fun runSync(captcha: String = "") {
-        busy {
-            when (val result = useCase.syncNow(uiState.value.tableId, captcha = captcha, allowInteractive = true)) {
-                is GdouSyncResult.Success -> {
-                    _form.update {
-                        it.copy(
-                            captchaImage = null,
-                            captchaInput = "",
-                            needsMfa = false,
-                            password = ""
-                        )
-                    }
-                    if (uiState.value.autoSyncEnabled) GdouSyncScheduler.setEnabled(true)
-                    val exams = result.examCount?.let { "，已同步 $it 场考试" } ?: "，考试同步失败"
-                    ToastManager.show("导入成功，共 ${result.courseCount} 门课$exams")
+    private suspend fun runSync(tableId: String, captcha: String = "") {
+        when (val result = useCase.syncNow(tableId, captcha = captcha)) {
+            is GdouSyncResult.Success -> {
+                _form.update {
+                    it.copy(
+                        captchaImage = null,
+                        captchaInput = "",
+                        needsMfa = false,
+                        password = ""
+                    )
                 }
-                is GdouSyncResult.NeedCaptcha -> {
-                    _form.update { it.copy(captchaImage = result.imagePng, captchaInput = "") }
-                    ToastManager.show("请输入图形验证码")
-                }
-                is GdouSyncResult.NeedMfa -> {
-                    _form.update { it.copy(needsMfa = true, mfaHint = result.hint, mfaChannel = result.channel) }
-                    ToastManager.show("需要二次认证")
-                }
-                is GdouSyncResult.Failed -> ToastManager.show(result.message)
+                if (uiState.value.autoSyncEnabled) GdouSyncScheduler.setEnabled(true)
+                val exams = result.examCount?.let { "，已同步 $it 场考试" } ?: "，考试同步失败"
+                ToastManager.show("导入成功，共 ${result.courseCount} 门课$exams")
             }
+            is GdouSyncResult.NeedCaptcha -> {
+                _form.update { it.copy(captchaImage = result.imagePng, captchaInput = "") }
+                ToastManager.show("请输入图形验证码")
+            }
+            is GdouSyncResult.NeedMfa -> {
+                _form.update { it.copy(needsMfa = true, mfaHint = result.hint, mfaChannel = result.channel) }
+                ToastManager.show("需要二次认证")
+            }
+            is GdouSyncResult.Failed -> ToastManager.show(result.message)
         }
     }
 

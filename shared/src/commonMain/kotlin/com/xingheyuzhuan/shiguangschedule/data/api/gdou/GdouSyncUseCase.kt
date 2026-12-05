@@ -27,7 +27,10 @@ class GdouSyncUseCase(
     suspend fun saveCredentials(username: String, password: String): Boolean =
         sessionMutex.withLock { repo.saveCredentials(username, password) }
 
-    suspend fun logout() = sessionMutex.withLock { repo.logout() }
+    suspend fun logout(forgetCredentials: Boolean = false) = sessionMutex.withLock {
+        auth.clearPendingReauth()
+        repo.logout(forgetCredentials)
+    }
 
     private suspend fun hasActiveSession(): Boolean {
         repo.restoreCookiesIfEmpty()
@@ -49,7 +52,7 @@ class GdouSyncUseCase(
         }
         log?.info("本地会话不可用，开始统一身份认证登录")
         repo.clearCookies()
-        val creds = repo.loadCredentials() ?: return GdouAuthResult.Failed("未保存学号密码")
+        val creds = repo.loadCredentials() ?: return GdouAuthResult.Failed("没有可用的已保存密码，请重新输入密码")
         val logged = auth.login(
             username = creds.username,
             password = creds.password,
@@ -87,12 +90,19 @@ class GdouSyncUseCase(
         result
     }
 
-    suspend fun syncNow(
-        tableId: String? = null,
-        captcha: String = "",
-        allowInteractive: Boolean = true,
-        source: String = "manual"
-    ): GdouSyncResult = sessionMutex.withLock {
+    suspend fun syncNow(tableId: String? = null, captcha: String = ""): GdouSyncResult = sessionMutex.withLock {
+        syncWithLogging(tableId, captcha, allowInteractive = true, source = "manual")
+    }
+
+    suspend fun syncAutomatically(): GdouSyncResult? = sessionMutex.withLock {
+        // 任务可能在退出前已启动并排队；退出后不能用保留的密码重新登录。
+        if (!repo.snapshot().autoSyncEnabled) return@withLock null
+        syncWithLogging(tableId = null, captcha = "", allowInteractive = false, source = "auto")
+    }
+
+    private suspend fun syncWithLogging(
+        tableId: String?, captcha: String, allowInteractive: Boolean, source: String
+    ): GdouSyncResult {
         val log = GdouSyncLogCollector()
         http.requestFailureSink = { requestUrl, error ->
             val text = GdouHttpClient.connectivityText(error)
@@ -100,7 +110,7 @@ class GdouSyncUseCase(
                 log.info("请求 ${GdouHtml.hostOf(requestUrl)} 连接失败（$text），可能是网络波动")
             }
         }
-        try {
+        return try {
             syncNowLogged(log, tableId, captcha, allowInteractive, source)
         } finally {
             http.requestFailureSink = null

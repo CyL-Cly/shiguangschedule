@@ -28,8 +28,8 @@ class GdouScheduleSyncWorker(
             GdouWorkScheduler.setEnabled(false)
             return Result.success()
         }
-        return when (val result = useCase.syncNow(allowInteractive = false, source = "auto")) {
-            is GdouSyncResult.Success -> Result.success()
+        return when (val result = useCase.syncAutomatically()) {
+            null, is GdouSyncResult.Success -> Result.success()
             is GdouSyncResult.NeedCaptcha -> {
                 GdouSyncNotification.show("广海课表需要验证码", "打开应用完成图形验证码后继续自动更新")
                 Result.success()

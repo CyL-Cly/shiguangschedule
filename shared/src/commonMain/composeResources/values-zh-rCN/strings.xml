@@ -603,7 +603,7 @@
     <string name="gdou_title">广海阳江课表同步</string>
     <string name="gdou_label_username">学号</string>
     <string name="gdou_label_password">密码</string>
-    <string name="gdou_hint_password_saved">已保存，留空则使用原密码</string>
+    <string name="gdou_hint_password_saved">密码已保存，无需再次输入</string>
     <string name="gdou_label_xnm">学年起始年（如 2026）</string>
     <string name="gdou_label_term">学期</string>
     <string name="gdou_term_first">第一学期</string>
@@ -618,6 +618,7 @@
     <string name="gdou_action_submit_mfa">提交验证码并导入</string>
     <string name="gdou_action_login_import">登录并导入</string>
     <string name="gdou_action_logout">退出登录</string>
+    <string name="gdou_action_forget_password">退出并清除密码</string>
     <string name="gdou_auto_sync">每日自动更新</string>
     <string name="gdou_auto_sync_desc">后台每天同步一次当前课表。需要二次认证时会发通知</string>
     <string name="gdou_never_synced">尚未同步</string>

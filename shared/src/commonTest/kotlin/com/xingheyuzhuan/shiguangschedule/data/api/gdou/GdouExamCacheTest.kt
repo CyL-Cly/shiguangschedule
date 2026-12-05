@@ -20,6 +20,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -42,15 +43,54 @@ class GdouExamCacheTest {
     }
 
     @Test
-    fun onlyMatchingAccountCanWriteAndLogoutRemovesCache() = runBlocking {
+    fun logoutKeepsSavedAccountButClearsSessionAndDisablesAutoSync() = runBlocking {
+        withRepository { store, http, repo ->
+            store.edit {
+                it[Keys.ENCRYPTED_PASSWORD] = "test ciphertext"
+                it[Keys.CRYPTO_IV] = "test iv"
+            }
+            http.cookieStore.restore(listOf(GdouCookie("JSESSIONID", "test-session", GDOU_WFW_HOST, "/")))
+            repo.persistCookies()
+            repo.setAutoSyncEnabled(true)
+            repo.persistExams(CURRENT, listOf(EXAM))
+            assertTrue(repo.snapshot().hasSession)
+
+            repo.logout()
+
+            val reopened = GdouJwxtRepository(store, SecureCrypto(), http)
+            val snapshot = reopened.snapshot()
+            assertEquals(CURRENT.username, snapshot.username)
+            assertTrue(snapshot.hasPassword)
+            assertFalse(snapshot.hasSession)
+            assertFalse(snapshot.autoSyncEnabled)
+            assertEquals("test ciphertext", store.data.first()[Keys.ENCRYPTED_PASSWORD])
+            assertEquals("test iv", store.data.first()[Keys.CRYPTO_IV])
+            reopened.restoreCookies()
+            assertTrue(http.cookieStore.isEmpty())
+            assertEquals(GdouExamCacheState(CURRENT, null), reopened.examCacheFlow.first())
+        }
+    }
+
+    @Test
+    fun onlyMatchingAccountCanWriteAndForgettingPasswordRemovesAccount() = runBlocking {
         withRepository { store, _, repo ->
+            store.edit {
+                it[Keys.ENCRYPTED_PASSWORD] = "test ciphertext"
+                it[Keys.CRYPTO_IV] = "test iv"
+            }
             repo.persistExams(CURRENT.copy(username = "different-student"), listOf(EXAM))
             assertNull(repo.examCacheFlow.first().exams)
             repo.persistExams(CURRENT, listOf(EXAM))
-            repo.logout()
+            repo.logout(forgetCredentials = true)
             repo.persistExams(CURRENT, listOf(EXAM))
+            assertFalse(repo.snapshot().hasPassword)
+            assertNull(repo.loadCredentials())
             assertEquals(GdouExamCacheState(null, null), repo.examCacheFlow.first())
-            assertNull(store.data.first()[Keys.EXAM_CACHE])
+            val prefs = store.data.first()
+            assertNull(prefs[Keys.USERNAME])
+            assertNull(prefs[Keys.ENCRYPTED_PASSWORD])
+            assertNull(prefs[Keys.CRYPTO_IV])
+            assertNull(prefs[Keys.EXAM_CACHE])
         }
     }
 

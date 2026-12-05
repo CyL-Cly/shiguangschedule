@@ -601,7 +601,7 @@
     <string name="gdou_title">廣海洋江課表同步</string>
     <string name="gdou_label_username">學號</string>
     <string name="gdou_label_password">密碼</string>
-    <string name="gdou_hint_password_saved">已儲存，留空則使用原密碼</string>
+    <string name="gdou_hint_password_saved">密碼已儲存，無需再次輸入</string>
     <string name="gdou_label_xnm">學年起始年（如 2026）</string>
     <string name="gdou_label_term">學期</string>
     <string name="gdou_term_first">第一學期</string>
@@ -616,6 +616,7 @@
     <string name="gdou_action_submit_mfa">提交驗證碼並匯入</string>
     <string name="gdou_action_login_import">登入並匯入</string>
     <string name="gdou_action_logout">退出登入</string>
+    <string name="gdou_action_forget_password">退出並清除密碼</string>
     <string name="gdou_auto_sync">每日自動更新</string>
     <string name="gdou_auto_sync_desc">背景每天同步一次目前課表。需要二次認證時會發送通知</string>
     <string name="gdou_never_synced">尚未同步</string>

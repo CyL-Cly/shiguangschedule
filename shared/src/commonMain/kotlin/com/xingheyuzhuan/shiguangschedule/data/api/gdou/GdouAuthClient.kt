@@ -20,6 +20,10 @@ class GdouAuthClient(
 
     private var pendingReauth: PendingReauth? = null
 
+    internal fun clearPendingReauth() {
+        pendingReauth = null
+    }
+
     private fun toNetworkResult(error: Throwable): GdouAuthResult {
         if (error is CancellationException) throw error
         return GdouHttpClient.connectivityText(error)

@@ -50,6 +50,7 @@ import shiguangschedule.shared.generated.resources.Res
 import shiguangschedule.shared.generated.resources.a11y_back
 import shiguangschedule.shared.generated.resources.arrow_back_24px
 import shiguangschedule.shared.generated.resources.gdou_action_login_import
+import shiguangschedule.shared.generated.resources.gdou_action_forget_password
 import shiguangschedule.shared.generated.resources.gdou_action_logout
 import shiguangschedule.shared.generated.resources.gdou_action_send_mfa
 import shiguangschedule.shared.generated.resources.gdou_action_submit_mfa
@@ -116,19 +117,19 @@ fun GdouYangjiangScreen(
                 label = { Text(stringResource(Res.string.gdou_label_username)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !state.isBusy
+                enabled = !state.isBusy && !state.needsMfa
             )
             OutlinedTextField(
                 value = state.password,
                 onValueChange = viewModel::onPasswordChange,
                 label = { Text(stringResource(Res.string.gdou_label_password)) },
-                placeholder = {
-                    if (state.passwordSaved) Text(stringResource(Res.string.gdou_hint_password_saved))
-                },
+                supportingText = if (state.passwordSaved && state.password.isEmpty()) {
+                    { Text(stringResource(Res.string.gdou_hint_password_saved)) }
+                } else null,
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !state.isBusy
+                enabled = !state.isBusy && !state.needsMfa
             )
 
             OutlinedTextField(
@@ -257,9 +258,14 @@ fun GdouYangjiangScreen(
             }
             Text(lastSync, style = MaterialTheme.typography.bodyMedium)
 
-            if (state.hasSession || state.passwordSaved) {
+            if (state.hasSession || state.autoSyncEnabled || state.needsMfa || state.captchaImage != null) {
                 TextButton(onClick = viewModel::logout, enabled = !state.isBusy) {
                     Text(stringResource(Res.string.gdou_action_logout))
+                }
+            }
+            if (state.hasStoredPassword) {
+                TextButton(onClick = viewModel::forgetPassword, enabled = !state.isBusy) {
+                    Text(stringResource(Res.string.gdou_action_forget_password))
                 }
             }
             Spacer(Modifier.height(24.dp))

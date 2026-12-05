@@ -601,7 +601,7 @@
     <string name="gdou_title">GDOU Yangjiang sync</string>
     <string name="gdou_label_username">Student ID</string>
     <string name="gdou_label_password">Password</string>
-    <string name="gdou_hint_password_saved">Saved. Leave blank to keep it</string>
+    <string name="gdou_hint_password_saved">Password saved. No need to enter it again.</string>
     <string name="gdou_label_xnm">Academic year start (e.g. 2026)</string>
     <string name="gdou_label_term">Term</string>
     <string name="gdou_term_first">Fall term</string>
@@ -616,6 +616,7 @@
     <string name="gdou_action_submit_mfa">Submit code and import</string>
     <string name="gdou_action_login_import">Sign in and import</string>
     <string name="gdou_action_logout">Sign out</string>
+    <string name="gdou_action_forget_password">Sign out and forget password</string>
     <string name="gdou_auto_sync">Daily auto update</string>
     <string name="gdou_auto_sync_desc">Refresh this table once a day. You will be notified if MFA is required</string>
     <string name="gdou_never_synced">Not synced yet</string>

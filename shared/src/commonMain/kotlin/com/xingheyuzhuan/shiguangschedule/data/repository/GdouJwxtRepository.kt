@@ -62,7 +62,8 @@ class GdouJwxtRepository(
     private fun Preferences.toSnapshot() =
         GdouAccountSnapshot(
             username = this[Keys.USERNAME].orEmpty(),
-            hasPassword = !this[Keys.ENCRYPTED_PASSWORD].isNullOrBlank(),
+            hasPassword = !this[Keys.USERNAME].isNullOrBlank() &&
+                !this[Keys.ENCRYPTED_PASSWORD].isNullOrBlank() && !this[Keys.CRYPTO_IV].isNullOrBlank(),
             autoSyncEnabled = this[Keys.AUTO_SYNC] ?: false,
             tableId = this[Keys.TABLE_ID].orEmpty(),
             xnm = this[Keys.XNM].orEmpty(),
@@ -215,13 +216,16 @@ class GdouJwxtRepository(
         dataStore.edit { it.remove(Keys.SYNC_LOG) }
     }
 
-    suspend fun logout() {
-        clearCookies()
+    suspend fun logout(forgetCredentials: Boolean = false) {
+        http.cookieStore.clear()
         dataStore.edit { prefs ->
-            prefs.remove(Keys.USERNAME)
+            prefs.remove(Keys.COOKIES)
             prefs.remove(Keys.EXAM_CACHE)
-            prefs.remove(Keys.ENCRYPTED_PASSWORD)
-            prefs.remove(Keys.CRYPTO_IV)
+            if (forgetCredentials) {
+                prefs.remove(Keys.USERNAME)
+                prefs.remove(Keys.ENCRYPTED_PASSWORD)
+                prefs.remove(Keys.CRYPTO_IV)
+            }
             prefs[Keys.AUTO_SYNC] = false
             prefs.remove(Keys.LAST_SYNC_MSG)
             prefs[Keys.LAST_SYNC_OK] = false
