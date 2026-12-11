@@ -1,13 +1,14 @@
 @echo off
-
-publish.exe -config publish.config.json -cr-apk auto
-pause
-exit
-REM ============================================================
-REM  shiguangschedule publish script
-REM   1) Read versionCode/versionName from androidApp\build.gradle.kts
-REM   2) Upload APK to Cloudreve and get a permanent direct link
-REM   3) Write shiguangschedule.json and publish it to the retiehe site
-REM  -cr-apk auto locates shiguangschedule-v<versionName>-arm64-v8a-release.apk
-REM  Append -dry-run to generate the JSON locally without publishing
-REM ============================================================
+setlocal
+pushd "%~dp0" || exit /b 1
+where go.exe >nul 2>&1
+if errorlevel 1 (
+    echo [ERROR] Go is required to run the publisher.
+    popd
+    exit /b 1
+)
+rem Default: only upload the APK to pan. Add -update-manifest to change the app's JSON.
+go run "%~dp0publish.go" %* -pan
+set "PUBLISH_RESULT=%ERRORLEVEL%"
+popd
+exit /b %PUBLISH_RESULT%

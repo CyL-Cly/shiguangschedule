@@ -6,14 +6,14 @@ rem  shiguangschedule one-click build / release
 rem  Usage: build.bat [debug|release] [nopause]
 rem    no args              -> prompt to choose debug / release
 rem    build.bat debug      -> build debug, copy APK (no version bump, no publish)
-rem    build.bat release    -> bump version, build release, copy APK, publish
+rem    build.bat release    -> bump version, build release, copy APK, upload to pan
 rem    nopause              -> skip the pause at the end (for CI/automation)
 rem  Release flow:
 rem    1) versionCode +1 / versionName patch +1 in androidApp\build.gradle.kts
 rem    2) build release APK (log: build.log)
 rem    3) if build fails -> roll the version bump back
 rem    4) if build succeeds -> copy APK to project root, then publish
-rem       (publish.exe: upload APK to Cloudreve, update shiguangschedule.json)
+rem       (publish.bat: upload only to pan, verify the anonymous download)
 rem  Output: shiguangschedule-v{version}-{abi}-{type}.apk in project root
 rem          (abi = arm64-v8a)
 rem  Env overrides: JAVA_EXE / JAVA_HOME, BUILD_PROXY (host:port or "direct")
@@ -162,27 +162,14 @@ echo.
 rem debug stops here
 if /i not "%VARIANT%"=="release" goto :done
 
-rem ---------- 7. publish (release only) ----------
-rem publish.exe must connect DIRECT (proxying Cloudreve breaks TLS):
-rem clear proxy vars set for gradle above, plus any inherited from the shell
-set "HTTP_PROXY="
-set "HTTPS_PROXY="
-set "ALL_PROXY="
-set "http_proxy="
-set "https_proxy="
-set "all_proxy="
-
-if not exist "%PROJECT_DIR%publish.exe" (
-    echo [FAILED] publish.exe not found: %PROJECT_DIR%publish.exe
-    goto :publish_failed
-)
-
-echo Publishing ...
-"%PROJECT_DIR%publish.exe" -config publish.config.json -cr-apk auto
+rem ---------- 7. upload to pan (release only) ----------
+echo Uploading APK to pan ...
+call "%PROJECT_DIR%publish.bat"
 if errorlevel 1 goto :publish_failed
 
 echo.
-echo [OK] Released version %NEW_NAME% (code %NEW_CODE%) successfully.
+echo [OK] Uploaded version %NEW_NAME% (code %NEW_CODE%) to pan. The live manifest was not changed.
+echo     To enable in-app updates: publish.bat -update-manifest
 echo.
 
 :done
@@ -211,7 +198,7 @@ echo.
 echo [FAILED] Publish error. Version stays at %NEW_NAME% (code %NEW_CODE%).
 echo          APK is ready at: %PROJECT_DIR%shiguangschedule-v%NEW_NAME%-arm64-v8a-release.apk
 echo          Fix the issue and re-publish manually:
-echo    "%PROJECT_DIR%publish.exe" -config publish.config.json -cr-apk auto
+echo    "%PROJECT_DIR%publish.bat"
 if not defined NOPAUSE pause
 exit /b 1
 
