@@ -9,9 +9,9 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
 import com.xingheyuzhuan.shiguangschedule.data.model.AppSettingsModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.datetime.DayOfWeek
@@ -63,16 +63,14 @@ class AppSettingsRepository(
     // 应用全局设置 (DataStore)
 
     /**
-     * 获取应用设置数据流。
-     * 数据库兜底 ID 仅在收集开始时查询一次，DataStore 后续发射不再触发 Room 查询
-     * （兜底值取最早创建的课表，与原逐次查询语义一致）。
+     * 获取应用设置数据流，并持续跟踪数据库中的兜底课表。
+     * 首次启动时默认课表可能晚于 DataStore 首次发射写入，Room 流会在其就绪后重新计算。
      */
-    fun getAppSettings(): Flow<AppSettingsModel> = flow {
-        emit(courseTableDao.getFirstTableOnce()?.id ?: "")
-    }.flatMapLatest { dbFirstTableId ->
-        dataStore.data.map { prefs ->
-            AppSettingsModel.fromPreferences(prefs, dbFirstTableId)
-        }
+    fun getAppSettings(): Flow<AppSettingsModel> = combine(
+        courseTableDao.observeFirstTable(),
+        dataStore.data
+    ) { firstTable, prefs ->
+        AppSettingsModel.fromPreferences(prefs, firstTable?.id ?: "")
     }
 
     /**
@@ -147,23 +145,7 @@ class AppSettingsRepository(
         targetDate: LocalDate,
         startDateStr: String?,
         firstDayOfWeekInt: Int
-    ): Int? {
-        if (startDateStr.isNullOrEmpty()) return null
-        return try {
-            val targetFirstDayOfWeek = DayOfWeek(firstDayOfWeekInt)
-            val parsedStartDate = LocalDate.parse(startDateStr, DATE_FORMATTER)
-
-            val alignedStartDate = getPreviousOrSameDayOfWeek(parsedStartDate, targetFirstDayOfWeek)
-            val alignedTargetDate = getPreviousOrSameDayOfWeek(targetDate, targetFirstDayOfWeek)
-
-            val diffDays = alignedTargetDate.toEpochDays() - alignedStartDate.toEpochDays()
-            val diffWeeks = (diffDays / 7).toInt()
-            diffWeeks + 1
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }
+    ): Int? = calculateWeekIndexAtDate(targetDate, startDateStr, firstDayOfWeekInt)
 
     /**
      * 基于当前数据库/DataStore状态计算当前自然周次。
@@ -230,4 +212,25 @@ class AppSettingsRepository(
         }
         return LocalDate.fromEpochDays(date.toEpochDays() - daysToSubtract)
     }
+}
+
+internal fun calculateWeekIndexAtDate(
+    targetDate: LocalDate,
+    startDateStr: String?,
+    firstDayOfWeekInt: Int
+): Int? {
+    if (startDateStr.isNullOrEmpty()) return null
+    return try {
+        val firstDayOfWeek = DayOfWeek(firstDayOfWeekInt)
+        val alignedStartDate = previousOrSameDayOfWeek(LocalDate.parse(startDateStr), firstDayOfWeek)
+        val alignedTargetDate = previousOrSameDayOfWeek(targetDate, firstDayOfWeek)
+        ((alignedTargetDate.toEpochDays() - alignedStartDate.toEpochDays()) / 7).toInt() + 1
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun previousOrSameDayOfWeek(date: LocalDate, targetDayOfWeek: DayOfWeek): LocalDate {
+    val daysToSubtract = (date.dayOfWeek.isoDayNumber - targetDayOfWeek.isoDayNumber + 7) % 7
+    return LocalDate.fromEpochDays(date.toEpochDays() - daysToSubtract)
 }

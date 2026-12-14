@@ -241,14 +241,7 @@ class BackupViewModel(
                         }
                     }
 
-                    if (payloadMap.isEmpty()) {
-                        return@withContext Result.failure(Exception(corruptedMsg))
-                    }
-
-                    val availableModules = meta.modules.filter { payloadMap.containsKey(it.key) }
-                    val safeMeta = meta.copy(modules = availableModules)
-
-                    val packageObj = AppBackupPackage(safeMeta, payloadMap)
+                    val packageObj = AppBackupPackage(meta, payloadMap)
                     backupRepository.restoreFullSoftwareBackup(packageObj)
                 } catch (e: Exception) {
                     Result.failure(e)
@@ -359,14 +352,7 @@ class BackupViewModel(
             val corruptedMsg = getString(Res.string.backup_err_corrupted)
             val finalMeta = meta ?: throw Exception(corruptedMsg)
 
-            if (payloadMap.isEmpty()) {
-                throw Exception(corruptedMsg)
-            }
-
-            val availableModules = finalMeta.modules.filter { payloadMap.containsKey(it.key) }
-            val safeMeta = finalMeta.copy(modules = availableModules)
-
-            val packageObj = AppBackupPackage(safeMeta, payloadMap)
+            val packageObj = AppBackupPackage(finalMeta, payloadMap)
             backupRepository.restoreFullSoftwareBackup(packageObj).getOrThrow()
 
             _uiState.update { it.copy(isBusy = false, testResult = TestResult.Success) }

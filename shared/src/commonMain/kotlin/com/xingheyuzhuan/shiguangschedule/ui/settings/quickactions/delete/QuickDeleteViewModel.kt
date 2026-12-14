@@ -13,13 +13,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
-import kotlinx.datetime.until
 import org.jetbrains.compose.resources.StringResource
 import org.koin.core.annotation.KoinViewModel
 import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.error_date_out_of_semester
 import shiguangschedule.shared.generated.resources.error_load_failed
 import shiguangschedule.shared.generated.resources.error_op_failed
 import shiguangschedule.shared.generated.resources.quick_delete_success
@@ -55,6 +54,8 @@ data class QuickDeleteUiState(
     // 预览数据
     val affectedCourses: List<AffectedCourseItem> = emptyList(),
     val semesterStartDate: LocalDate? = null,
+    val semesterTotalWeeks: Int = 0,
+    val firstDayOfWeek: Int = 1,
     val isLoading: Boolean = false,
     val errorMessage: UiTextRes? = null,
     val successMessage: UiTextRes? = null
@@ -90,7 +91,9 @@ class QuickDeleteViewModel(
                 _uiState.update { it.copy(
                     allCourseTables = allTables,
                     selectedCourseTable = selectedTable,
-                    semesterStartDate = semesterStartDate
+                    semesterStartDate = semesterStartDate,
+                    semesterTotalWeeks = courseConfig?.semesterTotalWeeks ?: 0,
+                    firstDayOfWeek = courseConfig?.firstDayOfWeek ?: 1
                 ) }
             } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = UiTextRes(Res.string.error_load_failed)) }
@@ -158,7 +161,18 @@ class QuickDeleteViewModel(
                 return@launch
             }
 
-            _uiState.update { it.copy(isLoading = true) }
+            if (state.selectedWeeks.any { it !in 1..state.semesterTotalWeeks }) {
+                _uiState.update {
+                    it.copy(
+                        affectedCourses = emptyList(),
+                        isLoading = false,
+                        errorMessage = UiTextRes(Res.string.error_date_out_of_semester)
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val queryPairs = mutableSetOf<Pair<Int, Int>>()
 
             // 处理：周次 x 星期
@@ -173,8 +187,19 @@ class QuickDeleteViewModel(
                 state.endDate?.let { end ->
                     var curr: LocalDate = start
                     while (curr <= end) {
-                        val daysBetween = semesterStart.until(curr, DateTimeUnit.DAY)
-                        val w = (daysBetween / 7).toInt() + 1
+                        val w = appSettingsRepository.getWeekIndexAtDate(
+                            curr, semesterStart.toString(), state.firstDayOfWeek
+                        )?.takeIf { it in 1..state.semesterTotalWeeks }
+                        if (w == null) {
+                            _uiState.update {
+                                it.copy(
+                                    affectedCourses = emptyList(),
+                                    isLoading = false,
+                                    errorMessage = UiTextRes(Res.string.error_date_out_of_semester)
+                                )
+                            }
+                            return@launch
+                        }
                         val d = curr.dayOfWeek.ordinal + 1
                         queryPairs.add(w to d)
                         curr = curr.plus(DatePeriod(days = 1))

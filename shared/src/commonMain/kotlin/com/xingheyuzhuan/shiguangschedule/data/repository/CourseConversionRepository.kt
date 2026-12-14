@@ -379,6 +379,21 @@ class CourseConversionRepository(
     }
 
     /**
+     * 仅同步教务明确提供的学期信息，保留本地显示与默认时长配置。
+     */
+    suspend fun importSemesterInfo(
+        tableId: String,
+        configJsonModel: CourseConfigJsonModel,
+        hasAuthoritativeSemesterInfo: Boolean
+    ) {
+        val currentConfig = appSettingsRepository.getCourseConfigOnce(tableId)
+            ?: CourseTableConfig(courseTableId = tableId)
+        appSettingsRepository.insertOrUpdateCourseConfig(
+            currentConfig.withSemesterInfo(configJsonModel, hasAuthoritativeSemesterInfo)
+        )
+    }
+
+    /**
      * 从 JSON 模型更新指定课表的配置。
      */
     @Transaction
@@ -520,3 +535,15 @@ class CourseConversionRepository(
         )
     }
 }
+
+internal fun CourseTableConfig.withSemesterInfo(
+    config: CourseConfigJsonModel,
+    hasAuthoritativeSemesterInfo: Boolean
+): CourseTableConfig = copy(
+    semesterStartDate = config.semesterStartDate ?: semesterStartDate,
+    semesterTotalWeeks = if (hasAuthoritativeSemesterInfo) {
+        config.semesterTotalWeeks
+    } else {
+        maxOf(semesterTotalWeeks, config.semesterTotalWeeks)
+    }
+)

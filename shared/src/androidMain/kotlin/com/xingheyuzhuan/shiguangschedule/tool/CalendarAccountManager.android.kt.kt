@@ -88,17 +88,15 @@ actual object CalendarAccountManager : KoinComponent {
                 if (calendarId == -1L) return@withContext false
 
                 val resolver = context.contentResolver
-                resolver.delete(
-                    CalendarContract.Events.CONTENT_URI,
-                    "${CalendarContract.Events.CALENDAR_ID} = ?",
-                    arrayOf(calendarId.toString())
-                )
-
-                if (semesterTotalWeeks <= 0 || courses.isEmpty()) {
-                    return@withContext true
-                }
-
                 val ops = ArrayList<ContentProviderOperation>()
+                ops.add(
+                    ContentProviderOperation.newDelete(CalendarContract.Events.CONTENT_URI)
+                        .withSelection(
+                            "${CalendarContract.Events.CALENDAR_ID} = ?",
+                            arrayOf(calendarId.toString())
+                        )
+                        .build()
+                )
                 val timeZone = TimeZone.currentSystemDefault()
 
                 IcsExportTool.processCourseInstances(

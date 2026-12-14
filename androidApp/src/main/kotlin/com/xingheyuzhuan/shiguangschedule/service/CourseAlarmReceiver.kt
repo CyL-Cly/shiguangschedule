@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.media.AudioManager
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -15,14 +14,16 @@ import androidx.core.content.edit
 import androidx.core.content.getSystemService
 import com.xingheyuzhuan.shiguangschedule.MainActivity
 import com.xingheyuzhuan.shiguangschedule.R
-import com.xingheyuzhuan.shiguangschedule.data.model.AutoControlMode
+import com.xingheyuzhuan.shiguangschedule.data.repository.WidgetRepository
 import com.xingheyuzhuan.shiguangschedule.widget.updateAllWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.time.LocalDateTime
 
 /**
  * 课程闹钟与模式切换广播接收器。
@@ -30,6 +31,7 @@ import org.koin.core.component.inject
 class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
 
     private val appSettingsRepository: AppSettingsRepository by inject()
+    private val widgetRepository: WidgetRepository by inject()
 
     companion object {
         const val NOTIFICATION_CHANNEL_ID = "course_notification_channel"
@@ -52,25 +54,6 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
         private const val ALARM_IDS_PREFS = "alarm_ids_prefs"
         private const val KEY_ACTIVE_ALARM_IDS = "active_alarm_ids"
         private const val TAG = "CourseAlarmReceiver"
-
-        fun toggleMode(context: Context, enableMode: Boolean, modeType: AutoControlMode) {
-            val audioManager = context.getSystemService<AudioManager>()
-            val notificationManager = context.getSystemService<NotificationManager>()
-            if (audioManager == null || notificationManager == null) return
-            if (!notificationManager.isNotificationPolicyAccessGranted) return
-            when (modeType) {
-                AutoControlMode.DND -> {
-                    notificationManager.setInterruptionFilter(
-                        if (enableMode) NotificationManager.INTERRUPTION_FILTER_PRIORITY
-                        else NotificationManager.INTERRUPTION_FILTER_ALL
-                    )
-                }
-                AutoControlMode.SILENT -> {
-                    audioManager.ringerMode = if (enableMode) AudioManager.RINGER_MODE_SILENT
-                    else AudioManager.RINGER_MODE_NORMAL
-                }
-            }
-        }
     }
 
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -96,18 +79,21 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val appSettings = appSettingsRepository.getAppSettingsOnce()
-                    val modeToUse = appSettings.autoControlMode
                     val isCompatMode = appSettings.compatWearableSync
 
-                    if (!dndAction.isNullOrEmpty()) {
-                        when (dndAction) {
-                            DND_ACTION_START -> toggleMode(ctx, true, modeToUse)
-                            DND_ACTION_END -> {
-                                toggleMode(ctx, false, modeToUse)
-                                DndSchedulerWorker.enqueueWork(ctx)
-                            }
-                        }
-                    } else {
+                    if (dndAction == DND_ACTION_START || dndAction == DND_ACTION_END) {
+                        val now = LocalDateTime.now()
+                        val today = now.toLocalDate().toString()
+                        val courses = widgetRepository.getWidgetCoursesByDateRange(today, today).first()
+                        val schedule = planAutoMode(courses, now)
+                        AutoModeController.reconcile(
+                            ctx,
+                            appSettings.autoModeEnabled,
+                            appSettings.autoControlMode,
+                            schedule.shouldBeActive
+                        )
+                        DndSchedulerWorker.enqueueWork(ctx)
+                    } else if (dndAction.isNullOrEmpty()) {
                         val courseName = intent?.getStringExtra(EXTRA_COURSE_NAME).takeUnless { it.isNullOrEmpty() }
                             ?: ctx.getString(R.string.notification_unknown_course)
 
@@ -120,6 +106,7 @@ class CourseAlarmReceiver : BroadcastReceiver(), KoinComponent {
                             showNotification(ctx, slotId, courseName, position, teacher, isCompatMode)
                             removeAlarmIdFromPrefs(ctx, courseIdString)
                             updateAllWidgets(ctx)
+                            ReminderScheduler.rescheduleNotifications(ctx)
                         }
                     }
                 } catch (e: Exception) {

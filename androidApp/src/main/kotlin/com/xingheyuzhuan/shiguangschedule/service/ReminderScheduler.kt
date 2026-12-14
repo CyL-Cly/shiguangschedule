@@ -15,13 +15,17 @@ object ReminderScheduler {
 
     private const val NOTIFICATION_WORK_NAME = "CourseNotificationWorker_Sync_Update"
 
-    /** 重排课程提醒闹钟 + 自动模式闹钟。内部自行判断开关，关闭时只做清理。 */
-    fun reschedule(context: Context) {
+    fun rescheduleNotifications(context: Context) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             NOTIFICATION_WORK_NAME,
             ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<CourseNotificationWorker>().build()
         )
+    }
+
+    /** 重排课程提醒闹钟 + 自动模式闹钟。内部自行判断开关，关闭时只做清理。 */
+    fun reschedule(context: Context) {
+        rescheduleNotifications(context)
         DndSchedulerWorker.enqueueWork(context)
     }
 }

@@ -6,6 +6,7 @@ import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableConfig
 import com.xingheyuzhuan.shiguangschedule.data.db.main.TimeSlot
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.CourseTableRepository
+import com.xingheyuzhuan.shiguangschedule.data.repository.TimeSlotInUseException
 import com.xingheyuzhuan.shiguangschedule.data.repository.TimeSlotRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,7 +16,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.koin.core.annotation.KoinViewModel
+import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.error_time_slots_in_use
 
 /**
  * ViewModel，用于管理时间段设置界面的 UI 状态和业务逻辑。
@@ -112,7 +116,8 @@ class TimeSlotViewModel(
         timeSlots: List<TimeSlot>,
         classDuration: Int,
         breakDuration: Int,
-        onSuccess: () -> Unit = {}
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
             val currentTableId = appSettingsRepository.getAppSettings().first().currentCourseTableId
@@ -125,8 +130,12 @@ class TimeSlotViewModel(
                 // 确保时间段关联正确的课表 ID 后写入数据库
                 val timeSlotsWithCorrectId = timeSlots.map { it.copy(courseTableId = currentTableId) }
 
-                // 1. 替换时间段列表
-                timeSlotRepository.replaceAllForCourseTable(currentTableId, timeSlotsWithCorrectId)
+                try {
+                    timeSlotRepository.replaceAllForCourseTable(currentTableId, timeSlotsWithCorrectId)
+                } catch (e: TimeSlotInUseException) {
+                    onError(getString(Res.string.error_time_slots_in_use, e.courseNames.joinToString("、")))
+                    return@launch
+                }
 
                 // 2. 更新课表配置
                 val currentConfig = appSettingsRepository.getCourseConfigOnce(currentTableId)

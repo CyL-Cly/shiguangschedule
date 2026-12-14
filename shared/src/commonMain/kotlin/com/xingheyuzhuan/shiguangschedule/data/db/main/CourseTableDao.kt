@@ -58,4 +58,7 @@ interface CourseTableDao {
      */
     @Query("SELECT * FROM course_tables ORDER BY createdAt ASC LIMIT 1")
     suspend fun getFirstTableOnce(): CourseTable?
+
+    @Query("SELECT * FROM course_tables ORDER BY createdAt ASC LIMIT 1")
+    fun observeFirstTable(): Flow<CourseTable?>
 }

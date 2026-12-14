@@ -149,9 +149,25 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
             """
         )
 
-        // 移除原表并重命名新表
+        // DROP courses 会触发 course_weeks 的 ON DELETE CASCADE，先用无外键表保存关联。
+        connection.execSQL(
+            """
+            CREATE TABLE `course_weeks_migration_backup` (
+                `courseId` TEXT NOT NULL,
+                `weekNumber` INTEGER NOT NULL,
+                PRIMARY KEY(`courseId`, `weekNumber`)
+            )
+            """
+        )
+        connection.execSQL(
+            "INSERT INTO course_weeks_migration_backup (courseId, weekNumber) SELECT courseId, weekNumber FROM course_weeks"
+        )
         connection.execSQL("DROP TABLE courses")
         connection.execSQL("ALTER TABLE courses_new RENAME TO courses")
+        connection.execSQL(
+            "INSERT OR IGNORE INTO course_weeks (courseId, weekNumber) SELECT courseId, weekNumber FROM course_weeks_migration_backup"
+        )
+        connection.execSQL("DROP TABLE course_weeks_migration_backup")
 
         // 重新创建必要的索引和外键索引
         connection.execSQL("CREATE INDEX IF NOT EXISTS `index_courses_courseTableId` ON `courses` (`courseTableId`)")

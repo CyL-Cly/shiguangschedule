@@ -387,6 +387,8 @@
     <string name="title_tweak_to_course">調整到日期的課程</string>
     <string name="text_no_course">無課程</string>
     <string name="error_tweak_no_table_or_semester">請先選擇課表並設定學期開始日期</string>
+    <string name="error_date_out_of_semester">所選日期不在目前學期範圍內</string>
+    <string name="error_time_slots_in_use">無法儲存：以下課程仍使用被刪除或移位的時間段：%1$s</string>
     <string name="error_tweak_same_day">被調整日期和調整到日期不能是同一天</string>
     <string name="toast_tweak_success">調課成功！</string>
     <string name="error_tweak_failed">調課失敗：%1$s</string>

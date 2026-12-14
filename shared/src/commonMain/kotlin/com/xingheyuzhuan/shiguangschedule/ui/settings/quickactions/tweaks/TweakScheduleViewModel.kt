@@ -12,14 +12,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.until
 import kotlinx.datetime.todayIn
 import org.jetbrains.compose.resources.StringResource
 import org.koin.core.annotation.KoinViewModel
 import shiguangschedule.shared.generated.resources.Res
+import shiguangschedule.shared.generated.resources.error_date_out_of_semester
 import shiguangschedule.shared.generated.resources.error_tweak_failed
 import shiguangschedule.shared.generated.resources.error_tweak_no_table_or_semester
 import shiguangschedule.shared.generated.resources.error_tweak_same_day
@@ -55,6 +54,8 @@ data class TweakScheduleUiState(
     // 业务逻辑和状态管理所需的数据
     val isSemesterSet: Boolean = false,
     val semesterStartDate: LocalDate? = null,
+    val semesterTotalWeeks: Int = 0,
+    val firstDayOfWeek: Int = 1,
     val isLoading: Boolean = false,
     val errorMessage: UiTextRes? = null,
     val successMessage: UiTextRes? = null
@@ -120,14 +121,24 @@ class TweakScheduleViewModel(
         var fromCourses = emptyList<CourseWithWeeks>()
         var toCourses = emptyList<CourseWithWeeks>()
 
-        if (isSemesterSet && selectedTable != null) {
-            val fromWeekNumber = semesterStartDate.until(currentFromDate, DateTimeUnit.WEEK).toInt() + 1
-            val fromDay = currentFromDate.dayOfWeek.ordinal + 1
-            val toWeekNumber = semesterStartDate.until(currentToDate, DateTimeUnit.WEEK).toInt() + 1
-            val toDay = currentToDate.dayOfWeek.ordinal + 1
+        if (isSemesterSet && selectedTable != null && courseConfig != null) {
+            val fromWeekNumber = appSettingsRepository.getWeekIndexAtDate(
+                currentFromDate, courseConfig.semesterStartDate, courseConfig.firstDayOfWeek
+            )?.takeIf { it in 1..courseConfig.semesterTotalWeeks }
+            val toWeekNumber = appSettingsRepository.getWeekIndexAtDate(
+                currentToDate, courseConfig.semesterStartDate, courseConfig.firstDayOfWeek
+            )?.takeIf { it in 1..courseConfig.semesterTotalWeeks }
 
-            fromCourses = courseTableRepository.getCoursesForDay(selectedTable.id, fromWeekNumber, fromDay).first()
-            toCourses = courseTableRepository.getCoursesForDay(selectedTable.id, toWeekNumber, toDay).first()
+            if (fromWeekNumber != null) {
+                fromCourses = courseTableRepository.getCoursesForDay(
+                    selectedTable.id, fromWeekNumber, currentFromDate.dayOfWeek.ordinal + 1
+                ).first()
+            }
+            if (toWeekNumber != null) {
+                toCourses = courseTableRepository.getCoursesForDay(
+                    selectedTable.id, toWeekNumber, currentToDate.dayOfWeek.ordinal + 1
+                ).first()
+            }
         }
 
         _uiState.update {
@@ -140,6 +151,8 @@ class TweakScheduleViewModel(
                 fromCourses = fromCourses,
                 toCourses = toCourses,
                 semesterStartDate = semesterStartDate,
+                semesterTotalWeeks = courseConfig?.semesterTotalWeeks ?: 0,
+                firstDayOfWeek = courseConfig?.firstDayOfWeek ?: 1,
                 isLoading = false
             )
         }
@@ -196,9 +209,22 @@ class TweakScheduleViewModel(
 
             try {
                 val semesterStartDate = state.semesterStartDate
-                val fromWeek = semesterStartDate.until(state.fromDate, DateTimeUnit.WEEK).toInt() + 1
+                val fromWeek = appSettingsRepository.getWeekIndexAtDate(
+                    state.fromDate, semesterStartDate.toString(), state.firstDayOfWeek
+                )?.takeIf { it in 1..state.semesterTotalWeeks }
+                val toWeek = appSettingsRepository.getWeekIndexAtDate(
+                    state.toDate, semesterStartDate.toString(), state.firstDayOfWeek
+                )?.takeIf { it in 1..state.semesterTotalWeeks }
+                if (fromWeek == null || toWeek == null) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = UiTextRes(Res.string.error_date_out_of_semester)
+                        )
+                    }
+                    return@launch
+                }
                 val fromDay = state.fromDate.dayOfWeek.ordinal + 1
-                val toWeek = semesterStartDate.until(state.toDate, DateTimeUnit.WEEK).toInt() + 1
                 val toDay = state.toDate.dayOfWeek.ordinal + 1
 
                 courseTableRepository.tweakCoursesOnDate(

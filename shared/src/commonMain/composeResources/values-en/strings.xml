@@ -391,6 +391,8 @@
     <string name="title_tweak_to_course">Destination date courses</string>
     <string name="text_no_course">No courses</string>
     <string name="error_tweak_no_table_or_semester">Please select a schedule and set semester start date first</string>
+    <string name="error_date_out_of_semester">The selected date is outside the current semester</string>
+    <string name="error_time_slots_in_use">Cannot save: these courses still use removed or shifted time periods: %1$s</string>
     <string name="error_tweak_same_day">Original and new dates cannot be the same</string>
     <string name="toast_tweak_success">Schedule adjusted successfully!</string>
     <string name="error_tweak_failed">Schedule adjustment failed: %1$s</string>

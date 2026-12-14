@@ -3,6 +3,7 @@ package com.xingheyuzhuan.shiguangschedule
 import android.app.Application
 import androidx.work.Configuration
 import com.xingheyuzhuan.shiguangschedule.data.di.SharedModule
+import com.xingheyuzhuan.shiguangschedule.widget.WorkManagerHelper
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.androidx.workmanager.koin.workManagerFactory
@@ -34,5 +35,6 @@ class MyApplication : Application(), Configuration.Provider {
             workManagerFactory()
         }
         com.xingheyuzhuan.shiguangschedule.service.GdouWorkScheduler.install()
+        WorkManagerHelper.schedulePeriodicDataSync(this)
     }
 }

@@ -11,9 +11,7 @@ import androidx.work.WorkerParameters
 import com.xingheyuzhuan.shiguangschedule.data.repository.AppSettingsRepository
 import com.xingheyuzhuan.shiguangschedule.data.repository.WidgetRepository
 import kotlinx.coroutines.flow.first
-import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import org.koin.android.annotation.KoinWorker
@@ -61,22 +59,22 @@ class CourseNotificationWorker(
 
             val zoneId = ZoneId.systemDefault()
 
-            // 按顺序为未来课程分配槽位并设置闹钟
-            coursesToRemind.take(ALARM_SLOT_COUNT).forEachIndexed { index, course ->
-                val courseDate = LocalDate.parse(course.date)
-                val startDT = LocalDateTime.of(courseDate, LocalTime.parse(course.startTime))
-                val remindTime = startDT.minusMinutes(remindBeforeMinutes.toLong())
-
-                if (remindTime.isAfter(now)) {
-                    setAlarmInternal(
-                        requestCode = ALARM_SLOT_START_ID + index,
-                        courseId = course.id,
-                        triggerTime = remindTime.atZone(zoneId).toInstant().toEpochMilli(),
-                        name = course.name,
-                        position = course.position,
-                        teacher = course.teacher
-                    )
-                }
+            val reminders = planCourseReminders(
+                courses = coursesToRemind,
+                now = now,
+                remindBeforeMinutes = remindBeforeMinutes,
+                slotCount = ALARM_SLOT_COUNT
+            )
+            reminders.forEach { reminder ->
+                val course = reminder.course
+                setAlarmInternal(
+                    requestCode = ALARM_SLOT_START_ID + reminder.slotIndex,
+                    courseId = course.id,
+                    triggerTime = reminder.remindTime.atZone(zoneId).toInstant().toEpochMilli(),
+                    name = course.name,
+                    position = course.position,
+                    teacher = course.teacher
+                )
             }
 
             Result.success()

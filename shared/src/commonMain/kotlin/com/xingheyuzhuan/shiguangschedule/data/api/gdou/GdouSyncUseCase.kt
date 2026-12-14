@@ -166,7 +166,11 @@ class GdouSyncUseCase(
             // 渲染层会因匹配不到时间段而静默丢弃该课程。
             conversion.importTimeSlots(targetTable, GdouYangjiangTimetable.timeSlots)
             conversion.importCoursesFromList(targetTable, fetched.courses).forEach { log.info(it) }
-            conversion.importCourseConfig(targetTable, GdouKbListParser.configFrom(fetched.semester, fetched.courses))
+            conversion.importSemesterInfo(
+                targetTable,
+                GdouKbListParser.configFrom(fetched.semester, fetched.courses),
+                hasAuthoritativeSemesterInfo = fetched.semester != null
+            )
             repo.persistCookies()
             val message = buildString {
                 append("已导入 ${fetched.courses.size} 门课")

@@ -75,7 +75,7 @@ object GdouKbListParser {
 
     fun configFrom(info: GdouSemesterInfo?, courses: List<ImportCourseJsonModel>): CourseConfigJsonModel {
         val maxWeek = courses.maxOfOrNull { it.weeks.maxOrNull() ?: 0 } ?: 0
-        val total = maxOf(maxWeek, info?.totalWeeks ?: 20, 1)
+        val total = maxOf(maxWeek, info?.totalWeeks ?: 1, 1)
         return CourseConfigJsonModel(
             semesterStartDate = info?.startDate,
             semesterTotalWeeks = total

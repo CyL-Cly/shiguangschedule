@@ -1,6 +1,8 @@
 package com.xingheyuzhuan.shiguangschedule.data.repository
 
+import androidx.room3.withTransaction
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTable
+import com.xingheyuzhuan.shiguangschedule.data.db.main.MainAppDatabase
 import com.xingheyuzhuan.shiguangschedule.data.db.main.CourseTableDao
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport
 import com.xingheyuzhuan.shiguangschedule.data.model.CourseImportExport.CourseTableImportModel
@@ -60,6 +62,7 @@ data class ModuleInfo(
 class BackupRepository(
     @Named("AppVersionCode") private val appVersionCode: Int,
     @Named("AppVersionName") private val appVersionName: String,
+    private val database: MainAppDatabase,
     private val courseTableDao: CourseTableDao,
     private val courseTableRepository: CourseTableRepository,
     private val courseConversionRepository: CourseConversionRepository,
@@ -113,6 +116,7 @@ class BackupRepository(
      */
     suspend fun restoreFullSoftwareBackup(backupPackage: AppBackupPackage): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            validateBackupPackage(backupPackage)
             backupPackage.meta.modules.forEach { info ->
                 when (info.key) {
                     BackupModule.COURSE.key -> {
@@ -186,18 +190,29 @@ class BackupRepository(
                 return@withContext Result.failure(IllegalStateException(getString(Res.string.backup_err_version_too_new)))
             }
 
-            courseTableRepository.getAllCourseTables().first().forEach { courseTableDao.delete(it) }
+            require(envelope.allTables.isNotEmpty()) { "备份不包含任何课表" }
+            val tableIds = envelope.allTables.map { it.tableId }
+            require(tableIds.size == tableIds.toSet().size) { "备份包含重复课表 ID" }
+            val courseIds = envelope.allTables.flatMap { pack ->
+                pack.tableData.courses.mapNotNull { it.id }
+            }
+            require(courseIds.size == courseIds.toSet().size) { "备份包含重复课程 ID" }
 
-            envelope.allTables.forEach { pack ->
-                courseTableDao.insert(CourseTable(pack.tableId, pack.tableName, pack.createdAt))
-                val importModel = CourseTableImportModel(
-                    courses = pack.tableData.courses.map {
-                        ImportCourseJsonModel(it.id, it.name, it.teacher, it.position, it.day, it.startSection, it.endSection, it.weeks, it.isCustomTime, it.customStartTime, it.customEndTime, it.color, it.remark)
-                    },
-                    timeSlots = pack.tableData.timeSlots,
-                    config = pack.tableData.config
-                )
-                courseConversionRepository.importCourseTableFromJson(pack.tableId, importModel)
+            val currentSettings = appSettingsRepository.getAppSettingsOnce()
+            database.withTransaction {
+                courseTableRepository.getAllCourseTables().first().forEach { courseTableDao.delete(it) }
+
+                envelope.allTables.forEach { pack ->
+                    courseTableDao.insert(CourseTable(pack.tableId, pack.tableName, pack.createdAt))
+                    val importModel = CourseTableImportModel(
+                        courses = pack.tableData.courses.map {
+                            ImportCourseJsonModel(it.id, it.name, it.teacher, it.position, it.day, it.startSection, it.endSection, it.weeks, it.isCustomTime, it.customStartTime, it.customEndTime, it.color, it.remark)
+                        },
+                        timeSlots = pack.tableData.timeSlots,
+                        config = pack.tableData.config
+                    )
+                    courseConversionRepository.importCourseTableFromJson(pack.tableId, importModel)
+                }
             }
 
             val backupTargetTableId = envelope.currentCourseTableId
@@ -207,7 +222,6 @@ class BackupRepository(
                 envelope.allTables.firstOrNull()?.tableId ?: ""
             }
 
-            val currentSettings = appSettingsRepository.getAppSettingsOnce()
             appSettingsRepository.insertOrUpdateAppSettings(currentSettings.copy(currentCourseTableId = finalTableId))
 
             Result.success(Unit)

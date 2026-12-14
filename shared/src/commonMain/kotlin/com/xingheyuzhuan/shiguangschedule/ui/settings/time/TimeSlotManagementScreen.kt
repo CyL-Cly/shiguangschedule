@@ -199,6 +199,9 @@ fun TimeSlotManagementScreen(
                                 breakDuration = localDefaultBreakDuration,
                                 onSuccess = {
                                     ToastManager.show(toastSettingsSaved)
+                                },
+                                onError = { message ->
+                                    ToastManager.show(message)
                                 }
                             )
                         }

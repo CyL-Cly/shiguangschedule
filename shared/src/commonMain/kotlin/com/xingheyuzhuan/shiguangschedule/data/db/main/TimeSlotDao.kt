@@ -5,6 +5,7 @@ import androidx.room3.Delete
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.Transaction
 import androidx.room3.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -48,4 +49,10 @@ interface TimeSlotDao {
      */
     @Query("DELETE FROM time_slots WHERE courseTableId = :courseTableId")
     suspend fun deleteAllTimeSlotsByCourseTableId(courseTableId: String)
+
+    @Transaction
+    suspend fun replaceAllForCourseTable(courseTableId: String, timeSlots: List<TimeSlot>) {
+        deleteAllTimeSlotsByCourseTableId(courseTableId)
+        if (timeSlots.isNotEmpty()) insertAll(timeSlots)
+    }
 }

@@ -38,6 +38,6 @@ class WeekGridNativeProvider : AppWidgetProvider() {
      */
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        WorkManagerHelper.cancelAllWork(context)
+        WorkManagerHelper.cancelWidgetUiWorkIfNoWidgets(context)
     }
 }
