@@ -47,7 +47,6 @@ sealed interface UpdateKitState {
 }
 
 enum class InstallFailure {
-    Unsupported,
-    ConfirmationRequired,
+    Cancelled,
     Other,
 }

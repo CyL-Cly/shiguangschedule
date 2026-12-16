@@ -15,6 +15,6 @@ interface AppUpdateController {
     fun dismiss()
     fun resetDownload()
 
-    /** 请求免确认自更新。返回 false 时需引导用户授予安装未知应用权限。 */
+    /** 优先请求免确认自更新，必要时打开系统确认页。返回 false 表示仍需安装权限。 */
     fun requestInstall(): Boolean
 }

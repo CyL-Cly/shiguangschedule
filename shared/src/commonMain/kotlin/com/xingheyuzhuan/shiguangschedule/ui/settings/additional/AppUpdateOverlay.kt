@@ -14,7 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xingheyuzhuan.shiguangschedule.tool.update.InstallFailure
@@ -37,9 +40,9 @@ import shiguangschedule.shared.generated.resources.dialog_downloading_update
 import shiguangschedule.shared.generated.resources.dialog_need_unknown_sources
 import shiguangschedule.shared.generated.resources.dialog_need_unknown_sources_msg
 import shiguangschedule.shared.generated.resources.dialog_new_version_found
-import shiguangschedule.shared.generated.resources.toast_install_confirmation_required
+import shiguangschedule.shared.generated.resources.toast_install_cancelled
 import shiguangschedule.shared.generated.resources.toast_install_failed
-import shiguangschedule.shared.generated.resources.toast_install_unsupported
+import shiguangschedule.shared.generated.resources.update_installing
 import shiguangschedule.shared.generated.resources.update_auto_install_notice
 import shiguangschedule.shared.generated.resources.update_downloaded_bytes
 import shiguangschedule.shared.generated.resources.update_downloaded_bytes_of
@@ -60,8 +63,7 @@ fun AppUpdateOverlay(
     val toastLatest = stringResource(Res.string.dialog_current_version_latest)
     val toastError = stringResource(Res.string.update_server_unreachable)
     val toastInstallFailed = stringResource(Res.string.toast_install_failed)
-    val toastConfirmationRequired = stringResource(Res.string.toast_install_confirmation_required)
-    val toastInstallUnsupported = stringResource(Res.string.toast_install_unsupported)
+    val toastInstallCancelled = stringResource(Res.string.toast_install_cancelled)
     LaunchedEffect(state) {
         when (state) {
             UpdateKitState.UpToDate -> {
@@ -74,8 +76,7 @@ fun AppUpdateOverlay(
             }
             is UpdateKitState.InstallFailed -> {
                 val message = when (state.reason) {
-                    InstallFailure.ConfirmationRequired -> toastConfirmationRequired
-                    InstallFailure.Unsupported -> toastInstallUnsupported
+                    InstallFailure.Cancelled -> toastInstallCancelled
                     InstallFailure.Other -> toastInstallFailed
                 }
                 ToastManager.show(message)
@@ -85,14 +86,25 @@ fun AppUpdateOverlay(
         }
     }
 
-    // 授权成功后从系统设置返回，使用同一个已校验 APK，无需重新下载或确认。
+    // 从系统设置返回后继续使用已下载的 APK。
     val requestUnknownSources = rememberRequestUnknownSources {
         onInstallRequest()
     }
 
     when (val update = state) {
         UpdateKitState.Checking, UpdateKitState.Idle, UpdateKitState.UpToDate,
-        UpdateKitState.Error, UpdateKitState.Installing, is UpdateKitState.InstallFailed -> Unit
+        UpdateKitState.Error, is UpdateKitState.InstallFailed -> Unit
+
+        UpdateKitState.Installing -> {
+            // 收起进度提示不影响系统安装会话，等待结果期间仍可使用课表。
+            var visible by remember { mutableStateOf(true) }
+            if (visible) AlertDialog(
+                onDismissRequest = { visible = false },
+                title = { Text(stringResource(Res.string.update_installing)) },
+                text = { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) },
+                confirmButton = {},
+            )
+        }
 
         is UpdateKitState.Available -> AlertDialog(
             onDismissRequest = onDismiss,

@@ -7,12 +7,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import com.xingheyuzhuan.shiguangschedule.navigation.GdouDeepLink
 import com.xingheyuzhuan.shiguangschedule.service.GdouSyncNotification
+import com.xingheyuzhuan.shiguangschedule.tool.update.ApkInstaller
 
 class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        ApkInstaller.observeConfirmations(this)
         handleGdouIntent(intent)
         setContent {
             App()

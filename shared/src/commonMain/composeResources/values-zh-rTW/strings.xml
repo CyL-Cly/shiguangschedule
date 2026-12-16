@@ -359,12 +359,12 @@
     <string name="dialog_downloading_update">正在下載更新</string>
     <string name="dialog_download_failed">更新下載失敗</string>
     <string name="dialog_download_failed_msg">多次嘗試均失敗，請檢查網路後重試</string>
-    <string name="update_auto_install_notice">下載並驗證通過後將自動嘗試安裝。</string>
+    <string name="update_auto_install_notice">下載並驗證後會優先嘗試免確認安裝。如系統要求，請在安裝畫面確認。</string>
     <string name="dialog_need_unknown_sources">需要安裝未知應用權限</string>
     <string name="dialog_need_unknown_sources_msg">請在系統設定中允許本應用安裝未知應用，返回後將自動繼續安裝</string>
     <string name="toast_install_failed">更新安裝失敗，請重試或手動安裝。</string>
-    <string name="toast_install_confirmation_required">系統要求確認，已停止應用程式內更新。你可以手動安裝新版。</string>
-    <string name="toast_install_unsupported">目前的 Android 版本不支援免確認更新，請手動安裝新版。</string>
+    <string name="toast_install_cancelled">已取消安裝更新。</string>
+    <string name="update_installing">正在安裝更新…</string>
     <string name="update_downloaded_bytes">已下載 %1$s</string>
     <string name="update_downloaded_bytes_of">已下載 %1$s / %2$s</string>
     <string name="update_fallback_notes">偵測到新版本，請更新後繼續使用</string>

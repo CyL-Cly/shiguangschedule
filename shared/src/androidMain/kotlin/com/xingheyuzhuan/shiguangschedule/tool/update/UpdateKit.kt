@@ -1,7 +1,6 @@
 package com.xingheyuzhuan.shiguangschedule.tool.update
 
 import android.content.Context
-import android.os.Build
 import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.CancellationException
@@ -37,7 +36,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  *    - 下载：`kit.download(manifest)` 或 `kit.downloadLatest()`（复用检查结果，自动按
  *      [UpdateKitConfig.downloadMaxRetries] 重试），校验通过后自动安装；
  *    - `AwaitingInstallPermission` 表示需引导授权，返回后调用 `requestInstall()` 继续。
- * 4. manifest 需声明安装权限与 [UpdateInstallReceiver]。
+ * 4. manifest 需声明安装权限与 [UpdateInstallReceiver]，在主 Activity 的 onCreate 中调用
+ *    [ApkInstaller.observeConfirmations] 接收系统安装确认请求。
  *
  * ## 状态互斥
  * 实例自带状态机，多入口（如设置页手动检查 + 启动强制更新）请各自持有实例以免状态串扰；
@@ -166,10 +166,6 @@ class UpdateKit(
     }
 
     private fun installOrRequestPermission(pending: UpdateKitState.AwaitingInstallPermission): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            _state.value = UpdateKitState.InstallFailed(InstallFailure.Unsupported)
-            return true
-        }
         if (!ApkInstaller.canRequestInstall(appContext)) {
             _state.value = pending
             return false
