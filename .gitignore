@@ -44,3 +44,4 @@ node_modules/
 publish.exe
 publish.config.json
 publish.session.json
+/.work/pan-release/

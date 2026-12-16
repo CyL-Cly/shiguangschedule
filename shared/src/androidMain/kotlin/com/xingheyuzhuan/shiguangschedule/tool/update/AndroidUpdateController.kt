@@ -8,7 +8,7 @@ import org.koin.core.annotation.Single
 class AndroidUpdateController(private val context: Context) : AppUpdateController {
 
     private val config = UpdateKitConfig(
-        manifestUrl = "https://refree.rth1.xyz/shiguangschedule.json",
+        manifestUrl = "https://pan.dagongren.tech/f/lkeiv/shiguangschedule.json",
         apkFileName = "shiguangschedule.apk",
     )
 

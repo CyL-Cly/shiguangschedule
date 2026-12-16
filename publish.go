@@ -1,4 +1,7 @@
-// publish.go — 热帖(热铁盒) update.json 全自动发布工具
+// publish.go — Android 更新发布工具
+//
+// publish.bat 使用 -pan，APK 和清单均发布到 Cloudreve。
+// 不带 -pan 时保留旧版客户端的热铁盒发布入口。
 //
 // 用法:
 //
@@ -6,7 +9,7 @@
 //	                   [-cr-apk auto] [-gradle androidApp/build.gradle.kts] [-notes release notes]
 //	go run publish.go -pan [-dry-run | -update-manifest]
 //
-// 流程:
+// 旧站流程:
 //
 //	启动时读回登录态缓存 publish.session.json(与配置同目录), 有缓存直接用
 //	POST /backend/account-v2/session          登录(密码 RSA 加密) -> 拿 cookie, 回写缓存
@@ -344,7 +347,7 @@ func main() {
 	ysepanApk := flag.String("ysepan-apk", "", "upload APK to ysepan, then continue publishing the manifest")
 	dryRun := flag.Bool("dry-run", false, "in pan mode: local validation only, no network; otherwise verify manifest site access")
 	pan := flag.Bool("pan", false, "upload and verify the built Android APK on pan.dagongren.tech only")
-	updateManifest := flag.Bool("update-manifest", false, "in pan mode: also publish the verified APK link to the app update manifest")
+	updateManifest := flag.Bool("update-manifest", false, "in pan mode: also update and verify the public manifest on pan")
 	crApk := flag.String("cr-apk", "", "upload APK to Cloudreve and generate the manifest from gradle (use auto to pick APK by versionName)")
 	gradlePath := flag.String("gradle", "androidApp/build.gradle.kts", "build.gradle.kts path (versionCode/versionName)")
 	notesFlag := flag.String("notes", "", "releaseNotes (empty keeps the previous manifest value)")
@@ -362,18 +365,11 @@ func main() {
 		os.Exit(1)
 	}
 	if *pan {
-		if *updateManifest && (cfg.Domain != "refree.rth1.xyz" || cfg.Email == "") {
-			fmt.Fprintln(os.Stderr, "发布 App 更新清单需要 refree.rth1.xyz 的域名和站点登录配置")
-			os.Exit(1)
-		}
-		if err := prepareViaPan(cfg.Cloudreve, *gradlePath, *notesFlag, *dryRun); err != nil {
+		if err := prepareViaPan(cfg.Cloudreve, *gradlePath, *notesFlag, *dryRun, *updateManifest); err != nil {
 			fmt.Fprintln(os.Stderr, "pan 发布失败:", err)
 			os.Exit(1)
 		}
-		if !*updateManifest {
-			return
-		}
-		*filePath = panManifestPath
+		return
 	}
 	if cfg.Domain == "" || cfg.Email == "" {
 		fmt.Println("配置缺少 domain 或 email")
@@ -921,11 +917,15 @@ type crSourceLink struct {
 	FileURL string `json:"file_url"`
 }
 
-// cloudreveDo 发送 JSON 请求并解析统一响应信封；token 为空则不带 Authorization。
+// cloudreveDo 发送 JSON 或原始文件内容并解析统一响应信封。
 // 仅在网络/解析失败时返回 error，业务错误码(如 40073)交由调用方判断。
 func cloudreveDo(c *http.Client, method, rawURL, token string, body any) (*crResp, error) {
 	var rdr io.Reader
-	if body != nil {
+	contentType := "application/json"
+	if raw, ok := body.([]byte); ok {
+		contentType = "application/octet-stream"
+		rdr = bytes.NewReader(raw)
+	} else if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
@@ -936,7 +936,7 @@ func cloudreveDo(c *http.Client, method, rawURL, token string, body any) (*crRes
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36")
 	if token != "" {
@@ -1120,7 +1120,7 @@ func cloudreveUpload(cfg *CloudreveCfg, apkPath string) (string, error) {
 	return cloudreveUploadTo(&http.Client{Timeout: 10 * time.Minute}, cfg, apkPath, filepath.Base(apkPath), "")
 }
 
-func cloudreveUploadTo(c *http.Client, cfg *CloudreveCfg, apkPath, name, contentHash string) (string, error) {
+func (cfg *CloudreveCfg) login(c *http.Client, base string) (string, error) {
 	if cfg.Base == "" {
 		return "", fmt.Errorf("配置缺少 cloudreve.base")
 	}
@@ -1134,6 +1134,10 @@ func cloudreveUploadTo(c *http.Client, cfg *CloudreveCfg, apkPath, name, content
 	if pwd == "" {
 		return "", fmt.Errorf("配置缺少 cloudreve.password(或环境变量 CLOUDREVE_PASSWORD)")
 	}
+	return cloudreveLogin(c, base, cfg.Email, pwd)
+}
+
+func cloudreveUploadTo(c *http.Client, cfg *CloudreveCfg, apkPath, name, contentHash string) (string, error) {
 	fi, err := os.Stat(apkPath)
 	if err != nil {
 		return "", err
@@ -1145,7 +1149,7 @@ func cloudreveUploadTo(c *http.Client, cfg *CloudreveCfg, apkPath, name, content
 	uri := cloudreveURI(cfg.Dir, name)
 	base := strings.TrimRight(cfg.Base, "/") + "/api/v4"
 
-	token, err := cloudreveLogin(c, base, cfg.Email, pwd)
+	token, err := cfg.login(c, base)
 	if err != nil {
 		return "", err
 	}
@@ -1305,6 +1309,7 @@ func finishYun139Upload(c *http.Client, base, token string, session *crSessionDa
 const (
 	panHost         = "pan.dagongren.tech"
 	panManifestPath = ".work/pan-release/shiguangschedule.json"
+	panManifestURL  = "https://pan.dagongren.tech/f/lkeiv/shiguangschedule.json"
 )
 
 func isPanURL(u *url.URL) bool {
@@ -1367,10 +1372,10 @@ func panArtifact(gradlePath string) (string, UpdateManifest, error) {
 	return "", UpdateManifest{}, fmt.Errorf("Release APK 的版本与 Gradle 不一致 (应为 %s/%d)，请重新构建", name, code)
 }
 
-func verifyPanDownload(c *http.Client, m UpdateManifest) error {
-	u, err := url.Parse(m.DownloadURL)
+func panDownload(c *http.Client, link string) (io.ReadCloser, error) {
+	u, err := url.Parse(link)
 	if err != nil || !isPanURL(u) {
-		return fmt.Errorf("拒绝非 pan 的 APK 下载地址")
+		return nil, fmt.Errorf("拒绝非 pan 的下载地址")
 	}
 	// The public link stays on pan. Pan may redirect the anonymous download
 	// to its approved storage backend, but never to an unrelated mirror.
@@ -1390,14 +1395,23 @@ func verifyPanDownload(c *http.Client, m UpdateManifest) error {
 	}
 	resp, err := anon.Get(u.String()) // 无 Cookie、无登录令牌
 	if err != nil {
-		return withoutSignedURL(err)
+		return nil, withoutSignedURL(err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("pan 匿名下载返回 HTTP %d", resp.StatusCode)
+		resp.Body.Close()
+		return nil, fmt.Errorf("pan 匿名下载返回 HTTP %d", resp.StatusCode)
 	}
+	return resp.Body, nil
+}
+
+func verifyPanDownload(c *http.Client, m UpdateManifest) error {
+	body, err := panDownload(c, m.DownloadURL)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
 	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(resp.Body, m.FileSize+1))
+	n, err := io.Copy(h, io.LimitReader(body, m.FileSize+1))
 	if err != nil {
 		return fmt.Errorf("pan 匿名下载未完成: %w", err)
 	}
@@ -1407,7 +1421,7 @@ func verifyPanDownload(c *http.Client, m UpdateManifest) error {
 	return nil
 }
 
-func prepareViaPan(cfg *CloudreveCfg, gradlePath, notes string, dryRun bool) error {
+func prepareViaPan(cfg *CloudreveCfg, gradlePath, notes string, dryRun, updateManifest bool) error {
 	if cfg == nil {
 		return fmt.Errorf("配置缺少 cloudreve")
 	}
@@ -1432,10 +1446,10 @@ func prepareViaPan(cfg *CloudreveCfg, gradlePath, notes string, dryRun bool) err
 		}
 	}
 	m.ReleaseNotes = notes
-	return stagePanAPK(panClient(), cfg, apk, panManifestPath, m)
+	return stagePanAPK(panClient(), cfg, apk, panManifestPath, m, updateManifest)
 }
 
-func stagePanAPK(c *http.Client, cfg *CloudreveCfg, apk, candidatePath string, m UpdateManifest) error {
+func stagePanAPK(c *http.Client, cfg *CloudreveCfg, apk, candidatePath string, m UpdateManifest, updateManifest bool) error {
 	if err := os.MkdirAll(filepath.Dir(candidatePath), 0o755); err != nil {
 		return err
 	}
@@ -1467,6 +1481,48 @@ func stagePanAPK(c *http.Client, cfg *CloudreveCfg, apk, candidatePath string, m
 		return err
 	}
 	fmt.Printf("pan 匿名下载校验通过: %s\n本地清单: %s\n", m.DownloadURL, candidatePath)
+	if updateManifest {
+		return publishPanManifest(c, cfg, m)
+	}
+	return nil
+}
+
+func publishPanManifest(c *http.Client, cfg *CloudreveCfg, m UpdateManifest) error {
+	const base = "https://" + panHost + "/api/v4"
+	// 清单绑定客户端内置的固定直链，不能跟随 APK 目录移动或删除重建。
+	const uri = "cloudreve://my/shiguangschedule.json"
+	token, err := cfg.login(c, base)
+	if err != nil {
+		return err
+	}
+	link, err := cloudreveDirectLink(c, base, token, uri)
+	if err != nil {
+		return err
+	}
+	if link != panManifestURL {
+		return fmt.Errorf("网盘清单直链与客户端不一致，已取消写入")
+	}
+	content, err := marshalUpdateJSON(m)
+	if err != nil {
+		return err
+	}
+	r, err := cloudreveDo(c, http.MethodPut, base+"/file/content?uri="+url.QueryEscape(uri), token, content)
+	if err != nil {
+		return err
+	}
+	if r.Code != 0 {
+		return fmt.Errorf("写入 pan 清单失败: code=%d msg=%s", r.Code, r.Msg)
+	}
+	body, err := panDownload(c, panManifestURL)
+	if err != nil {
+		return fmt.Errorf("清单已提交，匿名读取失败: %w", err)
+	}
+	defer body.Close()
+	got, err := io.ReadAll(io.LimitReader(body, int64(len(content))+1))
+	if err != nil || !bytes.Equal(got, content) {
+		return fmt.Errorf("清单已提交，但 pan 公开内容与本次发布不一致")
+	}
+	fmt.Printf("pan 更新清单已发布并校验: %s\n", panManifestURL)
 	return nil
 }
 
@@ -1513,13 +1569,16 @@ func readReleaseNotes(path string) string {
 	return m.ReleaseNotes
 }
 
-// writeUpdateJSON 以两空格缩进写出 update.json。
-func writeUpdateJSON(path string, m UpdateManifest) error {
+func marshalUpdateJSON(m UpdateManifest) ([]byte, error) {
 	b, err := json.MarshalIndent(m, "", "  ")
+	return append(b, '\n'), err
+}
+
+func writeUpdateJSON(path string, m UpdateManifest) error {
+	b, err := marshalUpdateJSON(m)
 	if err != nil {
 		return err
 	}
-	b = append(b, '\n')
 	return os.WriteFile(path, b, 0o644)
 }
 
